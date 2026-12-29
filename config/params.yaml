@@ -1,0 +1,100 @@
+# sensa-ai: bütün sayısal parametrelerin TEK kaynağı.
+#
+# status (her değer bir tane taşımalı):
+#   measured   : bizim makinede / videoda ölçtüğümüz değer (dosya ve tarih yazılmalı)
+#   datasheet  : model kartı, lisans ya da standart değeri (kaynak yazılmalı)
+#   literature : yayımlanmış değer, bizim tarafımızdan doğrulanmadı (kaynak yazılmalı)
+#   sim        : bizim deneyimizin sonucu (betik ve tarih yazılmalı)
+#   estimate   : kendi tahminimiz, ölçülmedi
+#   target     : tasarım hedefi, SONUÇ DEĞİL
+#
+# Kod bu değerleri src/sensa_ai/config.py ile okur. Belgeler kopya sayı tutmaz, buraya atıf yapar.
+
+lookahead:
+  window_s:            {value: 30.0, status: target,   source: "D-002 (kullanıcı): oynatma kafasının 30 sn önü taranır"}
+  safe_margin_s:       {value: 5.0,  status: estimate, source: "Tampon bundan kısaysa güvenli mod (D-007)"}
+  sample_fps:          {value: 6.0,  status: estimate, source: "D-016 (kullanıcı): eğitilmiş RF-DETR-Seg saniyede 6 kare, takipsiz (M5: 25 ms/kare, hesap rf ≈ 6.7). OWLv2 + takip için 2.0 idi"}
+
+gate:                  # Aşama A: kare başına ucuz eleme (SigLIP sıfır atış)
+  threshold:           {value: 0.30, status: estimate, source: "Ayar M2'de negatif setle yapılacak"}
+  enabled:             {value: false, status: estimate, source: "D-016: eğitilmiş model negatiflerle eğitildi, kapıya gerek yok. OWLv2 ile açılmalı (pozitif kapı geçişi 0.99, negatif 0.45)"}
+
+detect:                # Aşama B: metinle bölge bulma (Grounding DINO / OWLv2)
+  box_threshold:       {value: 0.25, status: estimate, source: "Grounding DINO örnek varsayılanına yakın, doğrulanmadı"}
+  text_threshold:      {value: 0.25, status: estimate, source: "aynı"}
+  max_regions:         {value: 8,    status: estimate, source: "Kare başına en fazla bölge"}
+  seg_threshold:       {value: 0.30, status: measured, source: "Eğitilmiş RF-DETR-Seg güven eşiği; ayrılmış testte 0.3 ve 0.5 aynı yakalama (0.957), 0.3'te kapsama p10 daha iyi (experiments/results/2026-11-05_rfdetr_seg_nano_ilk_egitim.md, küçük set)"}
+  seg_fp16:            {value: true, status: estimate, source: "RF-DETR çıkarımı yarım hassasiyet (CUDA/MPS); rfdetr uyarısı T4'te ~8 kat der, doğrulanmadı"}
+
+track:                 # Aşama C: SAM 2 ile maske takibi
+  max_gap_s:           {value: 1.0,  status: estimate, source: "Bu kadar tespit gelmezse iz kapanır"}
+  min_hits:            {value: 2,    status: measured, source: "Zamansal filtre: iz en az bu kadar tespit taşımazsa bulanıklaştırılmaz (tek karelik yanlış alarmları eler). 1 = kapalı. dex3-4 (görülmemiş bölüm, 6 fps, v2b_dizi): dakikada yanlış alarm 0.69 -> 0.49 (k=2), 0.41 (k=3), aralık içi oran değişmedi; kapsama kanıtı zayıf (tek aralık, hakem önerisi). experiments/results/2026-11-10_yanlis_alarm_Y1-Y3_dex3-4.md. Maske takibi açıkken etkisiz"}
+  strong_score:        {value: 0.70, status: estimate, source: "min_hits'i tutturamayan kısa iz, bir tespiti bu skoru geçerse yine bulanıklaştırılır (kısa ama emin kan anı kaçmasın). Ölçülmedi"}
+  enabled:             {value: false, status: estimate, source: "D-016 (kullanıcı): RF-DETR-Seg kendi maskesini verir, takip yerine sık tespit. --mask-track ile açılır"}
+  fps:                 {value: 6.0,  status: estimate, source: "Takip saniyede bu kadar karede; aradaki kareler iz ara değeriyle. M5 ölçümü: SAM 2.1 tiny 653 ms/kare, 24 fps takip analizin %87'si (experiments/results/2026-11-04_bench_mps_ilk_olcum.md)"}
+
+audio:                 # D-019 demo: ses ipucu (çığlık/bağırış güveni artırır, mutfak sesi azaltır). src/sensa_ai/audio_cue.py
+  enabled:             {value: false, status: estimate, source: "Demo: --audio ile açılır. Varsayılan, gerçek klip ölçümünden sonra kullanıcı kararıyla"}
+  rate:                {value: 16000, status: datasheet, source: "AST AudioSet modeli 16 kHz mono bekler (model kartı)"}
+  window_s:            {value: 3.0,  status: estimate, source: "Sınıflandırma penceresi; AST girdisi 10.24 sn'ye sıfırla doldurulur"}
+  hop_s:               {value: 1.0,  status: estimate, source: "Pencere kayması; saniyede 1 ses çıkarımı"}
+  pad_s:               {value: 2.0,  status: estimate, source: "İzin başından önce / sonundan sonra bu kadar ses de sayılır (çığlık kandan önce/sonra gelebilir)"}
+  candidate_threshold: {value: 0.15, status: estimate, source: "Ses açıkken dedektör bu düşük eşikle aday toplar; ses desteği yoksa keep_threshold altı bırakılır"}
+  keep_threshold:      {value: 0.30, status: estimate, source: "= detect.seg_threshold: ses nötrse (sıkıntı 0, mutfak 0) sonuç sessiz hatla aynı"}
+  sure_threshold:      {value: 0.60, status: estimate, source: "Görüntü bu kadar eminse ses izi kapatamaz (D-001: kaçırmak yanlış alarmdan pahalı)"}
+  distress_boost:      {value: 0.20, status: estimate, source: "Tam sıkıntı (çığlık) görüntü skoruna +0.20 ekler: 0.15 aday 0.35 olur"}
+  kitchen_penalty:     {value: 0.20, status: estimate, source: "Tam mutfak sesi -0.20: 0.30-0.50 arası izler bastırılır, 0.60 üstü asla"}
+  distress_full_at:    {value: 0.30, status: estimate, source: "Sıkıntı olasılığı bu değerde tam sayılır (AudioSet sigmoid çıktıları düşük kalır)"}
+  kitchen_full_at:     {value: 0.30, status: estimate, source: "Mutfak olasılığı bu değerde tam sayılır"}
+  violence_weight:     {value: 0.80, status: estimate, source: "Silah/patlama/kırılma sesi çığlıktan biraz az sayılır (aksiyon filminde kansız çok)"}
+
+verify:                # Kırpım doğrulayıcı (Y3, D-023): bölge "kan mı, kırmızı ama kan değil mi". src/sensa_ai/verify.py
+  enabled:             {value: false, status: measured, source: "Kapalı: dex3-4'te tek başına %12 kazanç (0.69 -> 0.61), zamansal filtrenin üstüne ek kazanç yok (2026-11-10_yanlis_alarm_Y1-Y3_dex3-4.md). Denemek için dedektör adı sonuna +dogrula"}
+  head:                {value: "models/verifier/head.npz", status: estimate, source: "tools.train_verifier çıktısı (repoya girmez)"}
+  threshold:           {value: 0.30, status: estimate, source: "Bölge bu olasılığın altındaysa atılır. Kaçırmamak için düşük başlar; train_verifier tablosuna göre ayarlanacak"}
+  margin:              {value: 0.25, status: estimate, source: "Kırpım, kutunun bu oranı kadar genişletilir (bağlam). Ölçülmedi"}
+
+blur:
+  sigma_px:            {value: 18.0, status: estimate, source: "Hafif bulanıklık (1080p); kişiye göre ayarlanacak (M4)"}
+  feather_px:          {value: 24,   status: estimate, source: "Maske kenarı yumuşatma, keskin kutu görünmesin"}
+  dilate_px:           {value: 16,   status: estimate, source: "Maskeyi biraz büyüt, kenardan sızmasın"}
+  ramp_in_s:           {value: 0.30, status: estimate, source: "Bulanıklık bölge görünmeden önce başlar"}
+  ramp_out_s:          {value: 0.50, status: estimate, source: "Bölge kaybolduktan sonra yavaşça kalkar"}
+  hold_factor:         {value: 1.0,  status: estimate, source: "İlk tespitten önce / son tespitten sonra tam güç tutma = hold_factor / sample_fps sn (örnekleme aralığını kapatır)"}
+  failsafe_sigma_px:   {value: 10.0, status: estimate, source: "Güvenli modda tam kare hafif bulanıklık (D-007)"}
+  failsafe_full_frame: {value: false, status: target, source: "D-018 (kullanıcı): analiz yetişmeyince tüm kareyi bulanıklaştırma kapalı; yalnız bulunmuş bölgeler bulanık"}
+
+safe_preview:          # İnsan gözü için diske yazılan HER görüntü bu ayarlardan geçer (D-004)
+  block_px:            {value: 16,   status: estimate, source: "Pikselleştirme blok boyutu (küçük resim üzerinde)"}
+  max_side_px:         {value: 160,  status: estimate, source: "Küçük resim uzun kenarı"}
+  grayscale:           {value: true, status: estimate, source: "Kırmızıyı göstermemek için gri tonlama"}
+
+requirements:          # Kabul ölçütleri: docs/TEST_PLANI.md
+  event_recall:        {value: 0.95, status: target, source: "H-01: olay bazında yakalama oranı"}
+  frame_coverage:      {value: 0.90, status: target, source: "H-01: olay süresince maskenin bölgeyi örtme oranı"}
+  false_alarm_per_min: {value: 0.5,  status: target, source: "H-02: negatif sette dakikada en fazla yanlış bulanıklık"}
+  realtime_factor:     {value: 1.2,  status: target, source: "H-03: analiz hızı / oynatma hızı (en az)"}
+
+dizi:                  # Dizi verisiyle iyileştirme: docs/DIZI_VERISI.md, D-022
+  judge_min_s:         {value: 5,  status: estimate, source: "flag_timeline: hakemlerle ortak en az bu kadar saniyesi olan dakika aday kan dakikası (dex1-1: 5. ve 27. dk)"}
+  judge_unsure_s:      {value: 2,  status: estimate, source: "Bundan judge_min_s'e kadar ortak saniyesi olan dakika belirsiz: eğitime ve yanlış alarm sayımına girmez"}
+  unsure_margin_min:   {value: 1,  status: estimate, source: "Aday kan aralığının önündeki ve arkasındaki dakika da belirsiz: sahne dakika sınırını aşabilir"}
+  neg_per_min:         {value: 12, status: estimate, source: "relabel_events: aralık dışında dakikada en çok bu kadar zor negatif. Art arda saniyeler neredeyse aynı kare, tek bölüm eğitimi boğmasın. 0 = sınırsız"}
+
+profiles:              # M4 hassasiyet profilleri: seçilen profil yukarıdaki değerlerin üzerine yazar
+  hafif:               # daha az bulanıklık, daha az yanlış alarm
+    blur.sigma_px:         {value: 12.0, status: estimate, source: "M4, kullanıcı ayarlayacak"}
+    blur.dilate_px:        {value: 8,    status: estimate, source: "M4"}
+    gate.threshold:        {value: 0.40, status: estimate, source: "M4"}
+    detect.box_threshold:  {value: 0.30, status: estimate, source: "M4"}
+  orta:                # varsayılan: yukarıdaki değerler aynen
+    blur.sigma_px:         {value: 18.0, status: estimate, source: "= blur.sigma_px"}
+  guclu:               # kaçırmayı en aza indir: daha çok ve daha erken bulanıklık
+    blur.sigma_px:         {value: 28.0, status: estimate, source: "M4"}
+    blur.dilate_px:        {value: 28,   status: estimate, source: "M4"}
+    blur.ramp_in_s:        {value: 0.80, status: estimate, source: "M4"}
+    gate.threshold:        {value: 0.15, status: estimate, source: "M4"}
+    detect.seg_threshold:  {value: 0.20, status: estimate, source: "guclu: RF-DETR esiği 0.30 -> 0.20, ölçülmedi"}
+    audio.keep_threshold:  {value: 0.20, status: estimate, source: "= guclu detect.seg_threshold (ses nötrse sonuç sessiz hatla aynı)"}
+    audio.candidate_threshold: {value: 0.10, status: estimate, source: "guclu + ses: çığlık 0.10 adayı kurtarabilir"}
+    detect.box_threshold:  {value: 0.18, status: estimate, source: "M4"}
