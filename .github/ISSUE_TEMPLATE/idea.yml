@@ -1,0 +1,10 @@
+name: Idea
+description: Suggest a feature or an improvement
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like, and why?
+      description: Please don't attach or link to gore, even blurred.
+    validations:
+      required: true
