@@ -18,6 +18,9 @@ artırılmış set T4'te makul sürede biter).
 
 M5 ayarları (tahmin, D-012): batch 2 x grad_accum 8, MPS'te AMP kapalı, num_workers 2.
 Fansız kasada uzun eğitim ısınır: geceleri prize takılıyken çalıştır.
+
+TPU (docs/TPU_EGITIM.md): `pip install "rfdetr[train,xla]"`, sonra `train --device tpu`. `synthetic` gerçek
+veri istemeyen, çizilmiş şekillerden bir deneme seti yazar (kırmızı daire = hedef, diğerleri = negatif).
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ import json
 import random
 import re
 import shutil
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -170,6 +174,40 @@ def prepare(args: argparse.Namespace) -> None:
     print(counts)
 
 
+def synthetic(out: Path, n: int, size: int = 312) -> None:
+    """Kansız deneme seti: hedef kırmızı daireler, çeldirici mavi daireler ve kırmızı kareler."""
+    import cv2
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+    for split, count in (("train", n), ("valid", max(8, n // 8)), ("test", max(8, n // 8))):
+        d = out / split
+        d.mkdir(parents=True, exist_ok=True)
+        coco: dict[str, list] = {"images": [], "annotations": [], "categories": [{"id": 0, "name": "blood"}]}
+        for k in range(1, count + 1):
+            img = np.full((size, size, 3), rng.integers(40, 200, 3), np.uint8)
+            # 2x2 hücre: şekiller üst üste binmez, etiketler kesin kalır
+            for cell in range(4):
+                kind = rng.integers(0, 4)  # 0 boş, 1 hedef, 2 mavi daire, 3 kırmızı kare
+                r = int(rng.integers(size // 16, size // 5))
+                x = int(rng.integers(r, size // 2 - r)) + size // 2 * (cell % 2)
+                y = int(rng.integers(r, size // 2 - r)) + size // 2 * (cell // 2)
+                if kind == 3:
+                    cv2.rectangle(img, (x - r, y - r), (x + r, y + r), (30, 30, 210), -1)
+                elif kind:
+                    cv2.circle(img, (x, y), r, (30, 30, 210) if kind == 1 else (210, 60, 30), -1)
+                if kind == 1:
+                    a = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+                    poly = np.stack([x + r * np.cos(a), y + r * np.sin(a)], 1).round(1).reshape(-1).tolist()
+                    box = [x - r, y - r, 2 * r, 2 * r]
+                    ann = {"id": len(coco["annotations"]) + 1, "image_id": k, "category_id": 0, "iscrowd": 0}
+                    coco["annotations"].append({**ann, "bbox": box, "segmentation": [poly], "area": 3.14 * r * r})
+            cv2.imwrite(str(d / f"{k:06d}.png"), img)
+            coco["images"].append({"id": k, "file_name": f"{k:06d}.png", "width": size, "height": size})
+        (d / "_annotations.coco.json").write_text(json.dumps(coco))
+    print(f"{n} eğitim görüntüsü -> {out}")
+
+
 def train(args: argparse.Namespace) -> None:
     import torch
     from rfdetr import RFDETRSegNano
@@ -179,7 +217,7 @@ def train(args: argparse.Namespace) -> None:
     )
     model = RFDETRSegNano()
     kw: dict = {
-        "dataset_dir": str(OUT),
+        "dataset_dir": str(args.data),
         "output_dir": str(args.out),
         "epochs": args.epochs,
         "batch_size": args.batch,
@@ -192,7 +230,32 @@ def train(args: argparse.Namespace) -> None:
     if args.resume:
         kw["resume"] = str(args.resume)
     kw.update(version_kwargs(getattr(model, "_train_config_class", None), device))
+    if device == "tpu":
+        kw["multi_scale"] = False  # XLA her yeni görüntü boyutunda yeniden derler
+    t0 = time.perf_counter()
     model.train(**kw)
+    info = {"device": device, "epochs": args.epochs, "batch": args.batch, "accum": args.accum}
+    info |= {"train_s": round(time.perf_counter() - t0, 1), "torch": torch.__version__}
+    if device == "tpu":
+        info |= tpu_stats()
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "run_info.json").write_text(json.dumps(info))
+    print(info)
+
+
+def tpu_stats() -> dict:
+    """Derleme sayısı ve süresi (çoksa boyutlar değişiyor demektir), çip belleği."""
+    import torch_xla
+    import torch_xla.core.xla_model as xm
+    import torch_xla.debug.metrics as met
+
+    compile_data = met.metric_data("CompileTime")  # (adet, toplam ns, örnekler)
+    return {
+        "torch_xla": torch_xla.__version__,
+        "compile_count": compile_data[0] if compile_data else 0,
+        "compile_s": round(compile_data[1] / 1e9, 1) if compile_data else 0.0,
+        "memory": {k: str(v) for k, v in xm.get_memory_info(torch_xla.device()).items()},
+    }
 
 
 def version_kwargs(config_class: object, device: str) -> dict:
@@ -223,11 +286,20 @@ def main() -> None:
     t.add_argument("--accum", type=int, default=8)
     t.add_argument("--lr", type=float, default=1e-4)
     t.add_argument("--workers", type=int, default=2, help="veri yükleme süreçleri (PC: çekirdek sayısı kadar)")
-    t.add_argument("--device", default=None)
+    t.add_argument("--device", default=None, help="cuda / mps / cpu / tpu (boş: otomatik, tpu hariç)")
+    t.add_argument("--data", type=Path, default=OUT, help="prepare ya da synthetic çıktısı")
     t.add_argument("--out", type=Path, default=ROOT / "models" / "rfdetr_seg_nano", help="Colab: Drive klasörü")
     t.add_argument("--resume", type=Path, default=None, help="yarım kalan eğitim: <out>/last.ckpt")
+    y = sub.add_parser("synthetic", help="kansız deneme seti yaz (TPU / kurulum denemesi)")
+    y.add_argument("--n", type=int, default=800)
+    y.add_argument("--out", type=Path, default=ROOT / "data" / "vekil" / "egitim")
     args = ap.parse_args()
-    prepare(args) if args.cmd == "prepare" else train(args)
+    if args.cmd == "synthetic":
+        synthetic(args.out, args.n)
+    elif args.cmd == "prepare":
+        prepare(args)
+    else:
+        train(args)
 
 
 if __name__ == "__main__":
