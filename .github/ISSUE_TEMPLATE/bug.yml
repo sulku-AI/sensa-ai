@@ -1,0 +1,30 @@
+name: Bug or wrong blur
+description: Something broke, was missed, or was blurred by mistake
+body:
+  - type: markdown
+    attributes:
+      value: "**Please don't attach or link to gore, even blurred.** Words and a time in the video are enough."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect instead? For a wrong blur, say what was blurred and when.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      render: shell
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      placeholder: macOS 27, MacBook Air M5, Python 3.12
+  - type: checkboxes
+    id: safe
+    attributes:
+      label: Safety check
+      options:
+        - label: This issue contains no gore images, videos or links.
+          required: true

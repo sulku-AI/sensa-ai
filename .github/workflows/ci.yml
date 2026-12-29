@@ -59,7 +59,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Repoda video veya görüntü yok (D-004)
+      - name: Repoda video veya görüntü yok (D-004; tek istisna kansız README demosu, D-025)
         run: |
-          found=$(git ls-files | grep -iE '\.(mp4|mkv|mov|avi|webm|jpg|jpeg|png|gif|webp|bmp)$' || true)
+          found=$(git ls-files | grep -iE '\.(mp4|mkv|mov|avi|webm|jpg|jpeg|png|gif|webp|bmp)$' | grep -vx 'docs/assets/demo.webp' || true)
           if [ -n "$found" ]; then echo "Medya dosyası bulundu:"; echo "$found"; exit 1; fi

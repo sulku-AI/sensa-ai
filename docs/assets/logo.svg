@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Sensa AI">
+  <defs>
+    <filter id="b" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="8"/></filter>
+    <clipPath id="l"><rect x="0" y="0" width="64" height="128"/></clipPath>
+    <clipPath id="r"><rect x="64" y="0" width="64" height="128"/></clipPath>
+    <clipPath id="card"><rect width="128" height="128" rx="30"/></clipPath>
+  </defs>
+  <g clip-path="url(#card)">
+    <rect width="128" height="128" fill="#181c2c"/>
+    <g clip-path="url(#l)"><circle cx="64" cy="64" r="34" fill="#ce1c24"/></g>
+    <g clip-path="url(#r)"><circle cx="64" cy="64" r="34" fill="#ce1c24" filter="url(#b)"/></g>
+    <rect x="62.5" y="18" width="3" height="92" rx="1.5" fill="#f6f3ec"/>
+  </g>
+</svg>
