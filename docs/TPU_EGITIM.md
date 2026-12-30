@@ -12,8 +12,8 @@ eğitim kodu yerelde yalnız işlemcide, 32 çizilmiş görüntüyle bir tur ça
 
 ```bash
 pip install -e ".[tpu]"
-python -m tools.train_rfdetr synthetic --n 800
-python -m tools.train_rfdetr train --device tpu --data data/vekil/egitim --out models/tpu_deneme --epochs 3 --batch 8 --accum 2
+python -m tools.train_rfdetr synthetic --n 64
+python -m tools.train_rfdetr train --device tpu --data data/vekil/egitim --out models/tpu_deneme --epochs 1 --batch 8 --accum 2
 ```
 
 `run_info.json` süreyi, derleme sayısını ve bellek kullanımını yazar. Gerçek veride aynı komut `--data` verilmeden
@@ -26,6 +26,10 @@ python -m tools.train_rfdetr train --device tpu --data data/vekil/egitim --out m
 - Görüntü başına bölge sayısı sabitlenemiyor: rfdetr 1.14.2'de `pad_targets_to` maskeli modelde
   `NotImplementedError` verir (dolgu satırları maske kaybına karışır). Bölge sayısı değiştikçe yeniden derleme
   beklenir; `compile_count` bunu ölçer.
+- **Ölçüldü (XLA, işlemci, TPU değil):** 16 çizilmiş görüntü, batch 2. Eğitim hata vermedi ama 540 saniyelik sınırda
+  8 adımlık tur bitmedi: 21 derleme, sürenin 474 saniyesi. Derleme sayısı sona kadar artmaya devam etti. TPU'da süre
+  farklı olur; büyük sete geçmeden önce küçük setle `compile_count` ve `compile_s` değerlerine bak.
+  Ayrıntı: `experiments/results/2026-12-30_xla_islemci.md`.
 
 ## Çip belleği (HBM, çip başına)
 
