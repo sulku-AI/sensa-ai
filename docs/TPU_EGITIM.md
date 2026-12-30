@@ -23,13 +23,14 @@ python -m tools.train_rfdetr train --device tpu --data data/vekil/egitim --out m
 
 - Yalnız Linux; torch 2.9'a sabitlenir. Bu yüzden ayrı bir ortama kurulmalı.
 - XLA her yeni tensör boyutunda yeniden derler. `--device tpu` görüntü boyutunu sabitler (`multi_scale` kapalı).
-- Görüntü başına bölge sayısı sabitlenemiyor: rfdetr 1.14.2'de `pad_targets_to` maskeli modelde
-  `NotImplementedError` verir (dolgu satırları maske kaybına karışır). Bölge sayısı değiştikçe yeniden derleme
-  beklenir; `compile_count` bunu ölçer.
-- **Ölçüldü (XLA, işlemci, TPU değil):** 16 çizilmiş görüntü, batch 2. Eğitim hata vermedi ama 540 saniyelik sınırda
-  8 adımlık tur bitmedi: 21 derleme, sürenin 474 saniyesi. Derleme sayısı sona kadar artmaya devam etti. TPU'da süre
-  farklı olur; büyük sete geçmeden önce küçük setle `compile_count` ve `compile_s` değerlerine bak.
-  Ayrıntı: `experiments/results/2026-12-30_xla_islemci.md`.
+- XLA her yeni bölge sayısında da yeniden derler. `--device tpu`, her görüntüyü eğitim setindeki en kalabalık
+  görüntünün bölge sayısına dolgu satırlarıyla tamamlar (`pad_targets_to`). rfdetr 1.14.2 bunu maskeli modelde
+  reddeder; `tools/train_rfdetr.py` içindeki `padded_mask_loss` dolgu satırlarını maske kaybında sıfırla çarpar.
+  Kaybın ve gradyanın değişmediği `tests/test_training_data.py`'de sınanır (rfdetr kurulu değilse test atlanır).
+- **Ölçüldü (XLA, işlemci, TPU değil):** aynı 16 çizilmiş görüntü, batch 2. Dolguyla tur bitti, eğitim adımlarında
+  derleme 17'de durdu. Dolgusuz her adım yaklaşık 13 yeni derleme getirdi, tur 1000 saniyede bitmedi. TPU'da süre
+  farklı olur. Ayrıntı: `experiments/results/2026-12-30_xla_dolgu.md`.
+- Tek görüntüde çok fazla bölge varsa bütün set o sayıya tamamlanır; bunun bellek ve süre etkisi ölçülmedi.
 
 ## Çip belleği (HBM, çip başına)
 
