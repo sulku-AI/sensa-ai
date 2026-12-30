@@ -99,7 +99,46 @@ def test_synthetic_training_set(tmp_path: Path) -> None:
     ann = tmp_path / "train" / "_annotations.coco.json"
     d = json.loads(ann.read_text())
     assert len(d["images"]) == 12 and d["annotations"]
+    counts = [sum(a["image_id"] == i["id"] for a in d["annotations"]) for i in d["images"]]
+    assert tr.max_targets(tmp_path) == max(counts)
     assert all(min(a["bbox"]) >= 0 and a["bbox"][0] + a["bbox"][2] <= 96 for a in d["annotations"])
+
+
+def test_padded_mask_loss_matches_unpadded() -> None:
+    """Dolgu satırları maske kaybını da gradyanı da değiştirmez."""
+    pytest.importorskip("rfdetr")
+    import torch
+    from rfdetr.models.criterion import SetCriterion
+    from rfdetr.utilities.tensors import pad_targets_to_fixed_count
+
+    from tools import train_rfdetr as tr
+
+    crit = SetCriterion.__new__(SetCriterion)
+    torch.nn.Module.__init__(crit)
+    crit.mask_point_sample_ratio = 16
+    # her maske sabit değerli: rastgele nokta seçimi kaybı etkilemez
+    level = torch.arange(10.0).reshape(2, 5, 1, 1) / 5 - 1
+    fill = torch.tensor([1, 0, 1], dtype=torch.bool)[:, None, None]
+    targets = [
+        {"boxes": torch.rand(n, 4), "labels": torch.zeros(n, dtype=torch.int64), "masks": fill[:n].expand(n, 32, 32)}
+        for n in (3, 1)
+    ]
+    real = [(torch.tensor([4, 0, 2]), torch.tensor([0, 1, 2])), (torch.tensor([1]), torch.tensor([0]))]
+    pad = [
+        (torch.tensor([4, 0, 2, 1]), torch.tensor([0, 1, 2, 3])),
+        (torch.tensor([1, 0, 3, 4]), torch.tensor([0, 1, 2, 3])),
+    ]
+    tr.padded_mask_loss()
+
+    def run(t: object, idx: object) -> tuple[list[float], torch.Tensor]:
+        x = level.expand(2, 5, 16, 16).clone().requires_grad_()
+        out = crit.loss_masks({"pred_masks": x}, t, idx, torch.tensor(4.0))
+        sum(out.values()).backward()
+        return [float(v) for v in out.values()], x.grad.sum((-1, -2))
+
+    a, ga = run(targets, real)
+    b, gb = run(pad_targets_to_fixed_count(targets, 4), pad)
+    assert a == pytest.approx(b, abs=1e-5) and torch.allclose(ga, gb, atol=1e-5)
 
 
 def test_make_detector_routes_checkpoints(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

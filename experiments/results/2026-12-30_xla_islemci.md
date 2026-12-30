@@ -13,3 +13,5 @@ rfdetr 1.14.2, torch 2.9.1, RF-DETR-Seg Nano, `--device tpu`, çizilmiş kansız
 
 Beklenen neden, görüntü başına bölge sayısının değişmesi (`pad_targets_to` maskeli modelde yok). Bu neden ayrıca
 sınanmadı. Tur bitmediği için eğitimin XLA'da baştan sona çalıştığı da gösterilmedi.
+
+Devamı: neden sınandı ve düzeltildi, `2026-12-30_xla_dolgu.md`.
