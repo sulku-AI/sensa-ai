@@ -32,6 +32,7 @@ import random
 import re
 import shutil
 import time
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -232,6 +233,8 @@ def train(args: argparse.Namespace) -> None:
     kw.update(version_kwargs(getattr(model, "_train_config_class", None), device))
     if device == "tpu":
         kw["multi_scale"] = False  # XLA her yeni görüntü boyutunda yeniden derler
+        kw["pad_targets_to"] = max_targets(args.data)  # ve her yeni bölge sayısında
+        padded_mask_loss()
     t0 = time.perf_counter()
     model.train(**kw)
     info = {"device": device, "epochs": args.epochs, "batch": args.batch, "accum": args.accum}
@@ -241,6 +244,51 @@ def train(args: argparse.Namespace) -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "run_info.json").write_text(json.dumps(info))
     print(info)
+
+
+def max_targets(data: Path) -> int:
+    """Eğitim setinde bir görüntüdeki en çok bölge: dolgu hiçbir etiketi atmasın (D-001)."""
+    coco = json.loads((data / "train" / "_annotations.coco.json").read_text())
+    return max(Counter(a["image_id"] for a in coco["annotations"]).values(), default=1)
+
+
+def padded_mask_loss() -> None:
+    """rfdetr'nin maske kaybına `pad_targets_to` desteği ekler: dolgu satırları sıfır ağırlık alır.
+
+    rfdetr 1.14.2 maskeli modelde dolguyu NotImplementedError ile reddeder; kutu kaybında aynı `valid`
+    maskesini kendisi uygular. shortcut: modül işlevlerini geçici değiştirir, rfdetr destekleyince silinir.
+    """
+    import torch.nn.functional as F
+    from rfdetr.models import criterion as c
+
+    original = c.SetCriterion.loss_masks
+    if getattr(original, "padded", False):
+        return
+
+    def loss_masks(self, outputs, targets, indices, num_boxes):  # type: ignore[no-untyped-def]
+        valid = self._matched_valid_mask(targets, indices)
+        if valid is None:
+            return original(self, outputs, targets, indices, num_boxes)
+
+        def ce(logits, labels, n):  # type: ignore[no-untyped-def]
+            pair = F.binary_cross_entropy_with_logits(logits, labels, reduction="none").mean(1)
+            return (pair * valid.to(pair)).sum() / n
+
+        def dice(logits, labels, n):  # type: ignore[no-untyped-def]
+            p = logits.sigmoid().flatten(1)
+            pair = 1 - (2 * (p * labels).sum(-1) + 1) / (p.sum(-1) + labels.sum(-1) + 1)
+            return (pair * valid.to(pair)).sum() / n
+
+        bare = [{k: v for k, v in t.items() if k != "valid"} for t in targets]
+        saved = c.sigmoid_ce_loss_jit, c.dice_loss_jit
+        c.sigmoid_ce_loss_jit, c.dice_loss_jit = ce, dice
+        try:
+            return original(self, outputs, bare, indices, num_boxes)
+        finally:
+            c.sigmoid_ce_loss_jit, c.dice_loss_jit = saved
+
+    loss_masks.padded = True  # type: ignore[attr-defined]
+    c.SetCriterion.loss_masks = loss_masks
 
 
 def tpu_stats() -> dict:
