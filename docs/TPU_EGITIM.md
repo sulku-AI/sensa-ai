@@ -2,6 +2,9 @@
 
 RF-DETR-Seg Nano, PyTorch/XLA ile tek TPU çipinde eğitilir. Destek `rfdetr` 1.14'ün `xla` ekinden gelir.
 
+**Durum (2026-12-30):** gerçek TPU'da henüz çalıştırılmadı. Colab'da v5e-1 ve v6e-1 denendi, boşta TPU yoktu. Aynı
+eğitim kodu yerelde yalnız işlemcide, 32 çizilmiş görüntüyle bir tur çalıştı.
+
 ## Deneme (kansız)
 
 `notebooks/colab_tpu.ipynb`: Colab'da TPU seçilir, hücreler sırayla çalıştırılır. Gerçek modeli yalnız çizilmiş
