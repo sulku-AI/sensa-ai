@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -88,6 +89,17 @@ def test_rfdetr_version_kwargs() -> None:
 
     assert tr.version_kwargs(New, "cuda") == {"accelerator": "gpu", "save_dataset_grids": False}
     assert tr.version_kwargs(None, "mps") == {"device": "mps", "amp": False}
+
+
+def test_synthetic_training_set(tmp_path: Path) -> None:
+    from tools import train_rfdetr as tr
+
+    assert tr.version_kwargs(type("C", (), {"model_fields": {"accelerator": 1}}), "tpu") == {"accelerator": "tpu"}
+    tr.synthetic(tmp_path, 12, size=96)
+    ann = tmp_path / "train" / "_annotations.coco.json"
+    d = json.loads(ann.read_text())
+    assert len(d["images"]) == 12 and d["annotations"]
+    assert all(min(a["bbox"]) >= 0 and a["bbox"][0] + a["bbox"][2] <= 96 for a in d["annotations"])
 
 
 def test_make_detector_routes_checkpoints(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

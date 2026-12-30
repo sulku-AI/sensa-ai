@@ -18,6 +18,7 @@ models = ["torch>=2.3", "torchvision>=0.18", "transformers>=5.0", "pillow>=10", 
 player = ["av>=12", "sounddevice>=0.4"]  # ses ana saat; yoksa ffplay / sessiz
 data = ["roboflow>=1.1"]
 train = ["rfdetr[train]>=1.11"]
+tpu = ["rfdetr[train,xla]>=1.14", "torch_xla[tpu]==2.9.*; sys_platform == 'linux'"]  # Linux + TPU; torch 2.9'a sabitler
 
 [tool.setuptools.packages.find]
 where = ["src"]
