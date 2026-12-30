@@ -298,11 +298,15 @@ def tpu_stats() -> dict:
     import torch_xla.debug.metrics as met
 
     compile_data = met.metric_data("CompileTime")  # (adet, toplam ns, örnekler)
+    try:
+        memory = {k: str(v) for k, v in xm.get_memory_info(torch_xla.device()).items()}
+    except RuntimeError:  # XLA işlemcide bellek bilgisi vermez; eğitim özeti yine de yazılsın
+        memory = {}
     return {
         "torch_xla": torch_xla.__version__,
         "compile_count": compile_data[0] if compile_data else 0,
         "compile_s": round(compile_data[1] / 1e9, 1) if compile_data else 0.0,
-        "memory": {k: str(v) for k, v in xm.get_memory_info(torch_xla.device()).items()},
+        "memory": memory,
     }
 
 
